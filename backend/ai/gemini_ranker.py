@@ -9,17 +9,16 @@ import google.generativeai as genai
 # 🔑 Configure Gemini API
 # ==========================================================
 API_KEY = os.getenv("GEMINI_API_KEY", "AIzaSyA-KFwfw6xY6_mOOFbXt5e7LWy6jGdH-Z4")
+if not API_KEY:
+    raise EnvironmentError("❌ Missing GEMINI_API_KEY.")
 genai.configure(api_key=API_KEY)
 
 
 # ==========================================================
-# 🧠 Resume Scoring Function (with Fallback)
+# 🧠 Resume Scoring Function (Gemini 2.5 Models)
 # ==========================================================
 def score_resume(resume_text: str, job_description: str):
-    """
-    Compare resume with job description and return (score, reasoning).
-    If Gemini fails, a local fallback scoring is used.
-    """
+    """Compare resume with job description and return (score, reasoning)."""
 
     if not resume_text.strip():
         return 0, "⚠️ Empty resume text — no data to evaluate."
@@ -41,43 +40,35 @@ def score_resume(resume_text: str, job_description: str):
     }}
     """
 
-    # --- Try Gemini Models ---
-    for model_name in ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-pro"]:
+    for model_name in [
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-flash-latest",
+        "gemini-pro-latest",
+    ]:
         try:
             print(f"✅ Using {model_name} for scoring...")
             model = genai.GenerativeModel(model_name)
             response = model.generate_content(prompt)
-
             text = response.text.strip()
-            match = re.search(r"\{.*\}", text, re.S)
-            if match:
-                data = json.loads(match.group())
-                score = int(data.get("score", 0))
-                reasoning = data.get("reasoning", "No reasoning returned.").strip()
-                return score, reasoning
 
-            # If JSON not found, simple pattern fallback
-            if "score" in text.lower():
-                score_match = re.search(r"(\d{1,3})", text)
-                score = int(score_match.group()) if score_match else random.randint(60, 95)
-                return score, text[:250]
+            match = re.search(r"\{.*?\}", text, re.S)
+            if match:
+                try:
+                    data = json.loads(match.group())
+                    score = int(data.get("score", 0))
+                    reasoning = data.get("reasoning", "No reasoning returned.").strip()
+                    print(f"🎯 Score: {score}")
+                    return score, reasoning
+                except json.JSONDecodeError:
+                    print("⚠️ JSON parse error — skipping this response.")
+                    continue
 
         except Exception as e:
-            err = str(e)
-            if "429" in err or "quota" in err.lower():
-                print("⚠️ Gemini quota exceeded. Waiting 40s before retry...")
-                time.sleep(40)
-                continue
-            elif "404" in err or "not found" in err.lower():
-                print(f"⚠️ Model {model_name} unavailable — skipping.")
-                continue
-            else:
-                print(f"❌ Gemini {model_name} failed: {e}")
-                continue
+            print(f"⚠️ {model_name} unavailable — {e}")
+            continue
 
-    # ======================================================
-    # 🧩 Local Fallback (if Gemini unavailable)
-    # ======================================================
+    # --- Local keyword fallback ---
     keywords = {
         "python": 10, "sql": 8, "ml": 10, "machine learning": 10, "data": 6,
         "ai": 8, "cloud": 6, "azure": 6, "security": 5, "communication": 4,
@@ -85,9 +76,8 @@ def score_resume(resume_text: str, job_description: str):
     }
 
     score = 40
-    resume_lower = resume_text.lower()
     for word, weight in keywords.items():
-        if word in resume_lower:
+        if word in resume_text.lower():
             score += weight
     score = min(score, 100)
 
@@ -101,15 +91,36 @@ def score_resume(resume_text: str, job_description: str):
 
 
 # ==========================================================
-# 💬 Chatbot Handler
+# 💬 Chatbot Handler (Gemini 2.5 Models)
 # ==========================================================
 def chat_with_hrbuddy(query: str):
-    """
-    Simple chatbot for HRBuddy with safe fallback.
-    """
-    try:
-        model = genai.GenerativeModel("gemini-pro")
-        response = model.generate_content(query)
-        return response.text
-    except Exception as e:
-        return f"⚠️ Chat temporarily unavailable: {e}"
+    """HRBuddy chatbot using Gemini 2.5 models with fallback."""
+    if not query.strip():
+        return "⚠️ Please enter a message to chat."
+
+    for model_name in [
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-flash-latest",
+        "gemini-pro-latest",
+    ]:
+        try:
+            print(f"💬 Trying {model_name} for chatbot response...")
+            model = genai.GenerativeModel(model_name)
+            response = model.generate_content(
+                f"You are HRBuddy — a friendly professional HR assistant. "
+                f"Answer clearly and conversationally.\n\nUser: {query}"
+            )
+
+            if hasattr(response, "text") and response.text:
+                return response.text.strip()
+
+        except Exception as e:
+            print(f"⚠️ {model_name} unavailable — {e}")
+            continue
+
+    return random.choice([
+        "⚙️ I'm having trouble connecting to my AI brain right now. Try again soon!",
+        "📡 Connection issue — HRBuddy is on a quick coffee break ☕.",
+        "🧠 My AI circuits are recharging — please retry in a bit!"
+    ])

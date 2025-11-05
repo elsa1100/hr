@@ -2,6 +2,7 @@ import sqlite3
 import os
 import hashlib
 import streamlit as st
+import time
 
 # ---------- DB Connection ----------
 DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../backend/db/hrbuddy.db"))
@@ -21,7 +22,6 @@ def create_user(name, email, password, role):
         return False
     finally:
         conn.close()
-
 
 # ---------- PAGE STYLING ----------
 st.set_page_config(page_title="Sign Up - HRBuddy", page_icon="💼", layout="centered")
@@ -88,19 +88,26 @@ if st.button("Sign Up", type="primary", use_container_width=True):
         if success:
             st.success("✅ Account created successfully! Redirecting to login page...")
             st.balloons()
-            st.session_state["signup_success"] = True
+            time.sleep(1.5)
+            try:
+                st.switch_page("pages/login.py")  # ✅ navigate to login page
+            except Exception:
+                st.switch_page("frontend/pages/login.py")
         else:
             st.error("❌ Email already exists. Try logging in instead.")
+            time.sleep(1)
+            try:
+                st.switch_page("pages/login.py")
+            except Exception:
+                st.switch_page("frontend/pages/login.py")
 
 st.markdown('</div>', unsafe_allow_html=True)
 
-# ---------- Navigation ----------
-# ---------- Navigation ----------
-# ---------- Navigation ----------
+# ---------- Back to Login Button ----------
 col1, col2, col3 = st.columns([1, 2, 1])
 with col2:
     if st.button("⬅️ Back to Login", use_container_width=True):
-        st.session_state.show_signup = False
-        st.rerun()
-
-        st.stop()  # 👈 immediately stop signup execution
+        try:
+            st.switch_page("pages/login.py")  # ✅ direct navigation
+        except Exception:
+            st.switch_page("frontend/pages/login.py")
